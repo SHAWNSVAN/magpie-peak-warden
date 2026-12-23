@@ -3,6 +3,7 @@
 // dependencies. Per-event cleanup with a bounded tail holdback window.
 
 import { scanChunk } from "./lib/text-guard.js";
+import { onUsage as usageGuardOnUsage, strategies as usageGuardStrategies } from "./lib/usage-guard.js";
 
 const STATE_KEY = "peakWarden";
 
@@ -204,3 +205,11 @@ export function onEvent(event, ctx) {
   result.choices = newChoices;
   return result;
 }
+
+export function onUsage(row, options) {
+  return usageGuardOnUsage(row, options);
+}
+
+export const strategies = {
+  "peak-warden": usageGuardStrategies["peak-warden"],
+};
