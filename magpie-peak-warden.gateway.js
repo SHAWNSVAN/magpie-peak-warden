@@ -4,11 +4,15 @@
 
 import { createState, handleEvent, isKnownProtocol } from "./lib/protocols.js";
 import { onUsage as usageGuardOnUsage, strategies as usageGuardStrategies } from "./lib/usage-guard.js";
+import { handleResponse } from "./lib/nonstream-guard.js";
 import {
-  TOOL_DEFS_STATE_KEY,
+  createToolState,
+  ensureToolState,
   extractToolDefs,
-  handleResponse,
-} from "./lib/nonstream-guard.js";
+  handleToolEvent,
+  TOOL_DEFS_KEY,
+  TOOL_STATE_KEY,
+} from "./lib/tool-guard.js";
 
 const STATE_KEY = "peakWarden";
 
@@ -94,11 +98,27 @@ function logResponseDetection(ctx, code) {
   );
 }
 
+function logTool(ctx, st, code) {
+  const provider = providerId(ctx);
+  console.log(
+    "[peak-warden] code=" +
+      code +
+      " model=" +
+      summaryField(ctx && ctx.model) +
+      " provider=" +
+      summaryField(provider) +
+      " account=" +
+      summaryField(ctx && ctx.account) +
+      " status=interrupted",
+  );
+}
+
 export function onRequest(body, ctx) {
   if (ctx) {
     if (!ctx.state || typeof ctx.state !== "object") ctx.state = {};
     ctx.state[STATE_KEY] = createState();
-    ctx.state[TOOL_DEFS_STATE_KEY] = extractToolDefs(body, ctx.protocol);
+    ctx.state[TOOL_DEFS_KEY] = extractToolDefs(body, ctx.protocol);
+    ctx.state[TOOL_STATE_KEY] = createToolState();
   }
   return body;
 }
@@ -106,8 +126,12 @@ export function onRequest(body, ctx) {
 export function onEvent(event, ctx) {
   if (!ctx || !isKnownProtocol(ctx.protocol)) return event;
   if (isExcluded(ctx)) return event;
+  const existingTool = ctx.state && ctx.state[TOOL_STATE_KEY];
+  if (existingTool && existingTool.interrupted) return null;
   if (!event || typeof event !== "object") return event;
   const st = ensureState(ctx);
+  const gs = ensureToolState(ctx);
+  if (handleToolEvent(event, ctx, gs, logTool)) return null;
   return handleEvent(event, ctx, st, logDetection, ctx.options || {});
 }
 
