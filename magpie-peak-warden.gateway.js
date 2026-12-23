@@ -3,6 +3,7 @@
 // dependencies. Per-event cleanup with a bounded tail holdback window.
 
 import { createState, handleEvent, isKnownProtocol } from "./lib/protocols.js";
+import { onUsage as usageGuardOnUsage, strategies as usageGuardStrategies } from "./lib/usage-guard.js";
 
 const STATE_KEY = "peakWarden";
 
@@ -86,3 +87,11 @@ export function onEvent(event, ctx) {
   const st = ensureState(ctx);
   return handleEvent(event, ctx, st, logDetection, ctx.options || {});
 }
+
+export function onUsage(row, options) {
+  return usageGuardOnUsage(row, options);
+}
+
+export const strategies = {
+  "peak-warden": usageGuardStrategies["peak-warden"],
+};
