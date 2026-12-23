@@ -76,6 +76,13 @@ function cleanTailEvents(protocol, input) {
       ...finishEventsFor(protocol),
     ];
   }
+  if (protocol === "anthropic") {
+    return [
+      textEventFor(protocol, input),
+      { type: "content_block_stop", index: 0 },
+      ...finishEventsFor(protocol),
+    ];
+  }
   return [textEventFor(protocol, input), ...finishEventsFor(protocol)];
 }
 
