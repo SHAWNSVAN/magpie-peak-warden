@@ -5,14 +5,8 @@
 import { createState, handleEvent, isKnownProtocol } from "./lib/protocols.js";
 import { onUsage as usageGuardOnUsage, strategies as usageGuardStrategies } from "./lib/usage-guard.js";
 import { handleResponse } from "./lib/nonstream-guard.js";
-import {
-  createToolState,
-  ensureToolState,
-  extractToolDefs,
-  handleToolEvent,
-  TOOL_DEFS_KEY,
-  TOOL_STATE_KEY,
-} from "./lib/tool-guard.js";
+import { createToolState, ensureToolState, handleToolEvent, TOOL_STATE_KEY } from "./lib/tool-guard.js";
+import { extractToolDefs, TOOL_DEFS_KEY } from "./lib/tool-defs.js";
 
 const STATE_KEY = "peakWarden";
 
