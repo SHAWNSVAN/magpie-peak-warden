@@ -195,6 +195,40 @@ test("real split DSML leaks still truncate with non-stop signals on all protocol
   }
 });
 
+test("anthropic multi-channel clean tails truncate with non-stop signal, never silent normal stop", () => {
+  const scenarios = [
+    {
+      label: "multi index text+reasoning",
+      events: [
+        { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Think <DS" } },
+        { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Hello <DS" } },
+      ],
+    },
+    {
+      label: "same index held+rheld",
+      events: [
+        { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Think <DS" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello <DS" } },
+      ],
+    },
+  ];
+  for (const s of scenarios) {
+    const ctx = makeCtx("anthropic");
+    const { value: out, logs } = captureLogs(() =>
+      runEvents(ctx, [...s.events, ...finishEventsFor("anthropic")]),
+    );
+    assert.ok(hasEndFrame("anthropic", out), `${s.label} end frame kept`);
+    const reasons = finishReasons("anthropic", out);
+    assert.ok(reasons.length > 0, `${s.label} finish reason present`);
+    assert.ok(reasons.some((r) => r !== NORMAL.anthropic), `${s.label} non-stop signal`);
+    assert.ok(!reasons.includes(NORMAL.anthropic), `${s.label} no normal end_turn`);
+    assert.ok(logs.some((l) => l.includes("code=truncated")), `${s.label} truncated log`);
+    assert.deepEqual(heldTails(ctx), [], `${s.label} tails cleared`);
+    assert.ok(!JSON.stringify(out).includes("DSML"), `${s.label} no DSML`);
+    assert.ok(!JSON.stringify(out).includes("<DS"), `${s.label} no tail fragment`);
+  }
+});
+
 test("shared tool-def module supplies one extractor and one key to both guards", () => {
   assert.equal(toolGuard.extractToolDefs, sharedToolDefs.extractToolDefs);
   assert.equal(nonstreamGuard.extractToolDefs, sharedToolDefs.extractToolDefs);
