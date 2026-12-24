@@ -5,7 +5,7 @@ Magpie 网关中间件：在路由端逐事件清理脏流式输出、校验工�
 零依赖、纯标准 JS（moejs 兼容），不整段缓冲、不并行克隆、不额外调用 witness/referee 模型。
 
 - 仓库：https://github.com/SHAWNSVAN/magpie-peak-warden
-- 版本：`0.1.0`（未发布 npm，`package.json` 标记 `private: true`）
+- 版本：`0.1.1`（未发布 npm，`package.json` 标记 `private: true`）
 - 设计来源：借鉴 [`dsh-peak-warden`](https://github.com/mamka-sobaki/dsh-peak-warden) 的流隔离/守卫思路，按 Magpie 逐事件网关接缝重写
 
 ## 功能
@@ -22,7 +22,7 @@ Magpie 网关中间件：在路由端逐事件清理脏流式输出、校验工�
 1. **流式文本净化**
    - 跨 SSE 事件检测并截断 DSML/控制标签泄漏；尾部持有窗最多 24 个码点 / 96 UTF-8 字节。
    - 删除非法控制字符/替换字符；超过 `garbledLimit` 判定乱码并截断。
-   - 检测正文和 reasoning 中的复读/退化循环（重复句子、6/8/12-word n-gram）。
+   - 检测正文和 reasoning 中的复读/退化循环（重复句子、6/8/12-word n-gram）；默认只记录日志 `loop`，不截断正文、不改 finish，只有配置 `loopMode: "truncate"` 才硬截断。
    - 检测 `silent_stop`、`truncated`（`max_tokens`）、`bad_finish`、`finish_error`、`incomplete`。
    - 纯文本截断优先改成协议的非 stop finish_reason（例如 `content_filter` / `length` / `max_tokens`）；协议结束帧无法表达时在截断点追加固定标记 `[magpie-peak-warden: truncated]`。不会把截断伪装成正常结束。
 2. **工具调用结构校验**
@@ -70,7 +70,8 @@ magpie plugin list --json
       "minTps": 20,
       "slowConsecutive": 4,
       "slowBlockMs": 600000,
-      "garbledLimit": 2
+      "garbledLimit": 2,
+      "loopMode": "log"
     }
   }
 }
@@ -84,6 +85,7 @@ magpie plugin list --json
 | `slowConsecutive` | `4` | 同一模型 + 账号连续慢速次数达到该值后进入冷却/慢速 |
 | `slowBlockMs` | `600000` | 慢速冷却时长（毫秒，默认 10 分钟） |
 | `garbledLimit` | `2` | 非法控制/替换字符容忍次数，超过即判定乱码并截断 |
+| `loopMode` | `"log"` | 复读循环处理：`"log"` 只记录不改输出；`"truncate"` 恢复硬截断并改写非 stop 结束信号 |
 | `pressureWindowMs` | `600000` | 压力统计滚动窗口（高级选项，代码默认 10 分钟） |
 
 ## 日志
@@ -137,4 +139,4 @@ magpie plugin list --json
 npm test
 ```
 
-当前 72 项测试全部通过。E1 还使用本机 Magpie v0.1.7032 真实网关（隔离临时配置 + 本地 mock OpenAI 上游）验证过：干净 Chat 流不变、跨 chunk DSML 截断且无泄漏、Anthropic 尾段保留 `content_block_stop` 并标记 `max_tokens`、坏工具调用无 finish 帧、日志无正文和密钥。
+当前 76 项测试全部通过。E1 还使用本机 Magpie v0.1.7032 真实网关（隔离临时配置 + 本地 mock OpenAI 上游）验证过：干净 Chat 流不变、跨 chunk DSML 截断且无泄漏、Anthropic 尾段保留 `content_block_stop` 并标记 `max_tokens`、坏工具调用无 finish 帧、日志无正文和密钥。

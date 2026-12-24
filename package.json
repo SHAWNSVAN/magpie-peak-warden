@@ -1,6 +1,6 @@
 {
   "name": "magpie-peak-warden",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Magpie gateway middleware: per-event dirty-stream cleanup, tool-call validation, and slow-seat routing",
   "type": "module",
   "private": true,
@@ -15,7 +15,8 @@
       "minTps": 20,
       "slowConsecutive": 4,
       "slowBlockMs": 600000,
-      "garbledLimit": 2
+      "garbledLimit": 2,
+      "loopMode": "log"
     }
   }
 }

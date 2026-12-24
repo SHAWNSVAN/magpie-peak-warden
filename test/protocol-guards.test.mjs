@@ -255,12 +255,12 @@ test("garbled threshold boundary 2/3 across all four protocols", () => {
   }
 });
 
-test("repetition loop stops later body for all four protocols", () => {
+test("repetition loop stops later body when loopMode=truncate for all four protocols", () => {
   const phrase = "This is a repeated sentence for the loop test. ";
   const base = phrase.repeat(2);
   const loopChunk = phrase + "AFTER_LOOP_SECRET";
   for (const protocol of PROTOCOLS) {
-    const ctx = makeCtx(protocol);
+    const ctx = makeCtx(protocol, { options: { loopMode: "truncate" } });
     const events = [
       textEventFor(protocol, base),
       textEventFor(protocol, loopChunk),
@@ -276,11 +276,11 @@ test("repetition loop stops later body for all four protocols", () => {
   }
 });
 
-test("reasoning text repetition loop is detected for all four protocols", () => {
+test("reasoning text repetition loop is detected when loopMode=truncate for all four protocols", () => {
   const phrase = "Reasoning repeats the same long sentence over and over. ";
   const chunk = phrase.repeat(3);
   for (const protocol of PROTOCOLS) {
-    const ctx = makeCtx(protocol);
+    const ctx = makeCtx(protocol, { options: { loopMode: "truncate" } });
     const events = [
       reasoningEventFor(protocol, chunk),
       textEventFor(protocol, "AFTER_REASONING_LOOP"),
@@ -293,6 +293,77 @@ test("reasoning text repetition loop is detected for all four protocols", () => 
     assert.equal(logs.length, 1, `${protocol} reasoning loop one log`);
     assert.ok(logs[0].includes("code=loop") && !logs[0].includes("Reasoning repeats"));
   }
+});
+
+test("repetition loop is log-only by default and leaves output/finish untouched", () => {
+  const phrase = "This is a repeated sentence for the loop test. ";
+  const chunk = phrase.repeat(3) + "AFTER_LOOP_SECRET";
+  for (const protocol of PROTOCOLS) {
+    const ctx = makeCtx(protocol);
+    const events = [
+      textEventFor(protocol, chunk),
+      ...finishEvents(protocol, NORMAL[protocol], chunk),
+    ];
+    const { value: out, logs } = captureLogs(() => run(ctx, events, { model: ctx.model, stream: true }));
+    assert.ok(JSON.stringify(out).includes("AFTER_LOOP_SECRET"), `${protocol} loop text preserved`);
+    assert.ok(!JSON.stringify(out).includes("content_filter"), `${protocol} no synthetic content_filter`);
+    assert.equal(logs.length, 1, `${protocol} one loop log`);
+    assert.ok(logs[0].includes("code=loop"));
+  }
+});
+
+test("reasoning repetition loop is log-only by default", () => {
+  const phrase = "Reasoning repeats the same long sentence over and over. ";
+  const chunk = phrase.repeat(3);
+  const protocol = "chat";
+  const ctx = makeCtx(protocol);
+  const events = [
+    reasoningEventFor(protocol, chunk),
+    textEventFor(protocol, "AFTER_REASONING_LOOP"),
+    ...finishEvents(protocol, NORMAL[protocol], "AFTER_REASONING_LOOP"),
+  ];
+  const { value: out, logs } = captureLogs(() => run(ctx, events));
+  assert.ok(JSON.stringify(out).includes("AFTER_REASONING_LOOP"));
+  assert.ok(!JSON.stringify(out).includes("content_filter"));
+  assert.equal(logs.length, 1);
+  assert.ok(logs[0].includes("code=loop"));
+});
+
+test("normal stop with a valid tool call is accepted without bad_finish", () => {
+  const ctx = makeCtx("chat");
+  const body = {
+    model: ctx.model,
+    stream: true,
+    tools: [{
+      type: "function",
+      function: { name: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
+    }],
+  };
+  const callEvent = { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "read", arguments: "{\"path\":\"x\"}" } }] } }] };
+  const finishEvent = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] };
+  const { value: out, logs } = captureLogs(() => run(ctx, [callEvent, finishEvent], body));
+  assert.ok(JSON.stringify(out).includes("\"name\":\"read\""));
+  assert.equal(out[out.length - 1].choices[0].finish_reason, "stop");
+  assert.equal(logs.length, 0);
+});
+
+test("anthropic normal end_turn with valid tool_use is accepted without bad_finish", () => {
+  const ctx = makeCtx("anthropic");
+  const body = {
+    model: ctx.model,
+    stream: true,
+    tools: [{ name: "read", input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } }],
+  };
+  const events = [
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_1", name: "read", input: {} } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{\"path\":\"x\"}" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null } },
+    { type: "message_stop" },
+  ];
+  const { value: out, logs } = captureLogs(() => run(ctx, events, body));
+  assert.equal(logs.length, 0);
+  assert.ok(out.some((ev) => ev.type === "message_delta" && ev.delta.stop_reason === "end_turn"));
 });
 
 test("silent_stop, max-tokens truncation and abnormal/bad finish per protocol", () => {
