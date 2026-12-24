@@ -155,7 +155,7 @@ test("(a) Gemini clean same-event finish parts release tail intact with normal S
   }
 });
 
-test("(b) Anthropic clean tail keeps message_delta/message_stop untouched and emits standard content_block_delta", () => {
+test("(b) Anthropic clean tail is withheld at content_block_stop with standard lifecycle and max_tokens", () => {
   const messageDelta = {
     type: "message_delta",
     delta: { stop_reason: "end_turn", stop_sequence: null },
@@ -172,22 +172,24 @@ test("(b) Anthropic clean tail keeps message_delta/message_stop untouched and em
   ];
   const ctx = makeCtx("anthropic");
   const { value: out, logs } = captureLogs(() => runEvents(ctx, events));
-  assert.equal(anthropicJoinedText(out), "Hello <DS", "full visible text including clean tail");
+  assert.equal(anthropicJoinedText(out), "Hello ", "ambiguous clean tail withheld, no fragment leaked");
+  assert.ok(out.some((ev) => ev.type === "content_block_stop" && ev.index === 0), "content_block_stop preserved");
   const deltas = out.filter((ev) => ev.type === "message_delta");
   assert.equal(deltas.length, 1, "single message_delta");
-  assert.deepEqual(deltas[0], messageDelta, "message_delta fields intact");
-  assert.equal(deltas[0].delta.stop_reason, "end_turn");
+  assert.equal(deltas[0].delta.stop_reason, "max_tokens", "normal stop rewritten to non-stop");
+  assert.equal(deltas[0].delta.stop_sequence, null, "other delta fields intact");
   assert.deepEqual(deltas[0].usage, { input_tokens: 12, output_tokens: 7 });
   const stops = out.filter((ev) => ev.type === "message_stop");
   assert.equal(stops.length, 1, "single message_stop");
   assert.deepEqual(stops[0], messageStop, "message_stop intact");
   const blockDeltas = out.filter((ev) => ev.type === "content_block_delta");
-  assert.ok(blockDeltas.some((ev) => ev.delta && ev.delta.type === "text_delta" && ev.delta.text === "<DS"), "separate standard content_block_delta carries tail");
-  for (const ev of blockDeltas) {
-    assert.equal(typeof ev.index, "number", "content_block_delta index present");
-    assert.ok(ev.delta && typeof ev.delta.type === "string", "content_block_delta standard delta schema");
+  assert.equal(blockDeltas.length, 1, "no extra content_block_delta emitted");
+  assert.equal(blockDeltas[0].delta.text, "Hello ", "original delta carries visible prefix only");
+  assert.ok(logs.some((l) => l.includes("anthropic_tail_truncated")), "tail truncated log present");
+  for (const line of logs) {
+    assert.ok(!line.includes("Hello"), "log excludes reply body");
+    assert.ok(!line.includes("<DS"), "log excludes tail body");
   }
-  assert.equal(logs.length, 0, "no detection logs on clean tail");
   assert.deepEqual(heldTails(ctx), [], "no held tail remaining");
   assert.ok(!JSON.stringify(out).includes("DSML"), "no DSML leak");
 });
@@ -248,7 +250,7 @@ test("(c) Anthropic multi-channel held tails never end as a silent normal stop",
     assert.ok(reasons.some((r) => r !== NORMAL.anthropic), `${s.label} non-stop signal`);
     assert.ok(!reasons.includes(NORMAL.anthropic), `${s.label} never normal end_turn`);
     assert.ok(out.some((ev) => ev.type === "message_stop"), `${s.label} end frame kept`);
-    assert.ok(logs.some((l) => l.includes("code=truncated")), `${s.label} truncated log`);
+    assert.ok(logs.some((l) => l.includes("anthropic_tail_truncated")), `${s.label} tail truncated log`);
     assert.ok(!JSON.stringify(out).includes("DSML"), `${s.label} no DSML leak`);
     assert.deepEqual(heldTails(ctx), [], `${s.label} tails cleared`);
   }

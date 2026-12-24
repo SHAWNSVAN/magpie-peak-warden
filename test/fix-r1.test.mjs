@@ -170,9 +170,21 @@ test("clean held-tail streams keep full text and normal finish for all four prot
       const ctx = makeCtx(protocol);
       const events = cleanTailEvents(protocol, input);
       const { value: out, logs } = captureLogs(() => runEvents(ctx, events));
+      assert.ok(hasEndFrame(protocol, out), `${protocol} ${JSON.stringify(input)} end frame kept`);
+      if (protocol === "anthropic") {
+        const expected = input === "Hello <DS" ? "Hello " : "";
+        assert.equal(joinedText(protocol, out), expected, `${protocol} ${JSON.stringify(input)} ambiguous tail withheld`);
+        assert.ok(logs.some((l) => l.includes("anthropic_tail_truncated")), `${protocol} ${JSON.stringify(input)} tail truncated log`);
+        assert.ok(out.some((ev) => ev.type === "content_block_stop" && ev.index === 0), `${protocol} ${JSON.stringify(input)} stop frame preserved`);
+        const reasons = finishReasons(protocol, out);
+        assert.ok(reasons.length > 0, `${protocol} ${JSON.stringify(input)} finish reason present`);
+        for (const r of reasons) assert.equal(r, "max_tokens", `${protocol} ${JSON.stringify(input)} non-stop finish`);
+        assert.deepEqual(heldTails(ctx), [], `${protocol} ${JSON.stringify(input)} tail cleared`);
+        assert.ok(!JSON.stringify(out).includes("DSML"), `${protocol} ${JSON.stringify(input)} no leak`);
+        continue;
+      }
       assert.equal(joinedText(protocol, out), input, `${protocol} ${JSON.stringify(input)} full visible text`);
       assert.equal(logs.length, 0, `${protocol} ${JSON.stringify(input)} no detection logs`);
-      assert.ok(hasEndFrame(protocol, out), `${protocol} ${JSON.stringify(input)} end frame kept`);
       const reasons = finishReasons(protocol, out);
       assert.ok(reasons.length > 0, `${protocol} ${JSON.stringify(input)} finish reason present`);
       for (const r of reasons) assert.equal(r, NORMAL[protocol], `${protocol} ${JSON.stringify(input)} normal finish`);
@@ -229,7 +241,7 @@ test("anthropic multi-channel clean tails truncate with non-stop signal, never s
     assert.ok(reasons.length > 0, `${s.label} finish reason present`);
     assert.ok(reasons.some((r) => r !== NORMAL.anthropic), `${s.label} non-stop signal`);
     assert.ok(!reasons.includes(NORMAL.anthropic), `${s.label} no normal end_turn`);
-    assert.ok(logs.some((l) => l.includes("code=truncated")), `${s.label} truncated log`);
+    assert.ok(logs.some((l) => l.includes("anthropic_tail_truncated")), `${s.label} tail truncated log`);
     assert.deepEqual(heldTails(ctx), [], `${s.label} tails cleared`);
     assert.ok(!JSON.stringify(out).includes("DSML"), `${s.label} no DSML`);
     assert.ok(!JSON.stringify(out).includes("<DS"), `${s.label} no tail fragment`);
