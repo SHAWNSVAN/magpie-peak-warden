@@ -26,7 +26,7 @@ Magpie 网关中间件：在路由端逐事件清理脏流式输出、校验工�
    - 检测 `silent_stop`、`truncated`（`max_tokens`）、`bad_finish`、`finish_error`、`incomplete`。
    - 纯文本截断优先改成协议的非 stop finish_reason（例如 `content_filter` / `length` / `max_tokens`）；协议结束帧无法表达时在截断点追加固定标记 `[magpie-peak-warden: truncated]`。不会把截断伪装成正常结束。
 2. **工具调用结构校验**
-   - 累积流式 tool_call 片段，检查 JSON 合法性、工具名是否存在于请求定义、必填参数是否齐全。
+   - 累积流式 tool_call 片段，检查 JSON 合法性、工具名是否存在于请求定义、必填参数是否齐全；支持 Responses `namespace` 工具，以及请求 `additional_tools` / `tool_search_output` 输入项里的工具定义。
    - 合法调用原样放行；坏调用停止放行后续事件并丢弃结束帧（流中断），不修复参数。
 3. **非流式回复清洗**
    - 可清洗的 DSML/控制字符会改写；无法修正的复读、坏工具调用、异常结束只写摘要日志，不改写整段成功回复。
