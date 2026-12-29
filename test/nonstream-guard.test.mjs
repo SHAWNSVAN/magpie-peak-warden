@@ -214,12 +214,7 @@ function hasTruncationSignal(protocol, body) {
   return (body.candidates || []).some((c) => c && c.finishReason && c.finishReason !== "STOP");
 }
 
-function toolDefRequest(protocol) {
-  const schema = {
-    type: "object",
-    properties: { path: { type: "string" } },
-    required: ["path"],
-  };
+function toolDefRequest(protocol, schema = { type: "object", properties: { path: { type: "string" } }, required: ["path"] }) {
   if (protocol === "chat") {
     return {
       model: "test-model",
@@ -555,6 +550,97 @@ test("missing required tool fields are logged without rewriting response", () =>
     const { value: out, logs } = captureLogs(() => gateway.onResponse(body, ctx));
     assert.equal(out, body, `${protocol} unchanged`);
     assert.equal(JSON.stringify(body), before);
+    assert.equal(logs.length, 1);
+    assertSummaryLog(logs[0], "tool_missing_required");
+  }
+});
+
+test("non-stream optional fields explicitly null log nothing for all four protocols", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      offset: { type: "number" },
+      limit: { type: "number" },
+      timeout: { type: "number" },
+    },
+    required: ["path"],
+  };
+  for (const protocol of PROTOCOLS) {
+    const ctx = makeCtx(protocol);
+    gateway.onRequest(toolDefRequest(protocol, schema), ctx);
+    const body = bodyFor(protocol, [], {
+      toolCalls: toolCallsFor(protocol, {
+        name: "knownTool",
+        args: { path: "ok", offset: null, limit: null, timeout: null },
+      }),
+    });
+    const before = JSON.stringify(body);
+    const { value: out, logs } = captureLogs(() => gateway.onResponse(body, ctx));
+    assert.equal(out, body, `${protocol} unchanged`);
+    assert.equal(JSON.stringify(body), before);
+    assert.equal(logs.length, 0, `${protocol} optional null logs nothing`);
+  }
+});
+
+test("non-stream required nullable null logs nothing while non-nullable required null logs missing", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      offset: { type: ["number", "null"] },
+      limit: { anyOf: [{ type: "number" }, { type: "null" }] },
+      timeout: { type: "number", nullable: true },
+    },
+    required: ["path", "offset", "limit", "timeout"],
+  };
+  for (const protocol of PROTOCOLS) {
+    const okCtx = makeCtx(protocol);
+    gateway.onRequest(toolDefRequest(protocol, schema), okCtx);
+    const okBody = bodyFor(protocol, [], {
+      toolCalls: toolCallsFor(protocol, {
+        name: "knownTool",
+        args: { path: "ok", offset: null, limit: null, timeout: null },
+      }),
+    });
+    const ok = captureLogs(() => gateway.onResponse(okBody, okCtx));
+    assert.equal(ok.value, okBody, `${protocol} nullable body unchanged`);
+    assert.equal(ok.logs.length, 0, `${protocol} nullable required null logs nothing`);
+
+    const badCtx = makeCtx(protocol);
+    gateway.onRequest(toolDefRequest(protocol, schema), badCtx);
+    const badBody = bodyFor(protocol, [], {
+      toolCalls: toolCallsFor(protocol, {
+        name: "knownTool",
+        args: { path: null, offset: null, limit: null, timeout: null },
+      }),
+    });
+    const before = JSON.stringify(badBody);
+    const bad = captureLogs(() => gateway.onResponse(badBody, badCtx));
+    assert.equal(bad.value, badBody, `${protocol} non-nullable body unchanged`);
+    assert.equal(JSON.stringify(badBody), before);
+    assert.equal(bad.logs.length, 1);
+    assertSummaryLog(bad.logs[0], "tool_missing_required");
+  }
+});
+
+test("non-stream required field undefined still logs missing", () => {
+  const schema = {
+    type: "object",
+    properties: { path: { type: "string" }, offset: { type: ["number", "null"] } },
+    required: ["path", "offset"],
+  };
+  for (const protocol of PROTOCOLS) {
+    const ctx = makeCtx(protocol);
+    gateway.onRequest(toolDefRequest(protocol, schema), ctx);
+    const body = bodyFor(protocol, [], {
+      toolCalls: toolCallsFor(protocol, {
+        name: "knownTool",
+        args: { path: "ok", offset: undefined },
+      }),
+    });
+    const { value: out, logs } = captureLogs(() => gateway.onResponse(body, ctx));
+    assert.equal(out, body, `${protocol} unchanged`);
     assert.equal(logs.length, 1);
     assertSummaryLog(logs[0], "tool_missing_required");
   }
