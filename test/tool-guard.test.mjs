@@ -313,6 +313,101 @@ test("required field present as null also counts as missing", () => {
   assertSummaryLog(logs, "tool_missing_required");
 });
 
+function requestWithSchema(protocol, name, schema) {
+  if (protocol === "chat") {
+    return { model: "test-model", stream: true, tools: [{ type: "function", function: { name, parameters: schema } }] };
+  }
+  if (protocol === "anthropic") {
+    return { model: "test-model", stream: true, tools: [{ name, input_schema: schema }] };
+  }
+  if (protocol === "responses") {
+    return { model: "test-model", stream: true, tools: [{ type: "function", name, parameters: schema }] };
+  }
+  return { model: "test-model", stream: true, tools: [{ functionDeclarations: [{ name, parameters: schema }] }] };
+}
+
+test("optional fields explicitly null pass for all protocols even when not nullable", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      offset: { type: "number" },
+      limit: { type: "number" },
+      timeout: { type: "number" },
+    },
+    required: ["path"],
+  };
+  const args = JSON.stringify({ path: "/tmp/SECRET_ARG_VALUE.txt", offset: null, limit: null, timeout: null });
+  for (const protocol of PROTOCOLS) {
+    const ctx = makeCtx(protocol);
+    const events = toolCallEvents(protocol, "read", args);
+    const { value: out, logs } = capture(() => runEvents(ctx, events, requestWithSchema(protocol, "read", schema)));
+    assert.equal(out.length, events.length, protocol);
+    assert.equal(logs.length, 0, protocol);
+  }
+});
+
+test("required nullable fields accept null while non-nullable required null still interrupts", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      offset: { type: ["number", "null"] },
+      limit: { anyOf: [{ type: "number" }, { type: "null" }] },
+      timeout: { type: "number", nullable: true },
+      workdir: { oneOf: [{ type: "string" }, { type: "null" }] },
+      mode: { type: "string", enum: ["a", null] },
+    },
+    required: ["path", "offset", "limit", "timeout", "workdir", "mode"],
+  };
+  const schemaCtx = makeCtx("chat");
+  gateway.onRequest(requestWithSchema("chat", "read", schema), schemaCtx);
+  assert.deepEqual(schemaCtx.state[DEFS_KEY].read, {
+    required: ["path", "offset", "limit", "timeout", "workdir", "mode"],
+    nullable: ["offset", "limit", "timeout", "workdir", "mode"],
+  });
+
+  const nullableArgs = JSON.stringify({ path: "x", offset: null, limit: null, timeout: null, workdir: null, mode: null });
+  for (const protocol of PROTOCOLS) {
+    const ctx = makeCtx(protocol);
+    const events = toolCallEvents(protocol, "read", nullableArgs);
+    const { value: out, logs } = capture(() => runEvents(ctx, events, requestWithSchema(protocol, "read", schema)));
+    assert.equal(out.length, events.length, protocol);
+    assert.equal(logs.length, 0, protocol);
+  }
+
+  const nonNullableArgs = JSON.stringify({ path: null, offset: null, limit: null, timeout: null, workdir: null, mode: null });
+  for (const protocol of PROTOCOLS) {
+    const ctx = makeCtx(protocol);
+    const events = toolCallEvents(protocol, "read", nonNullableArgs);
+    const { value: out, logs } = capture(() => runEvents(ctx, events, requestWithSchema(protocol, "read", schema)));
+    assert.equal(hasEndFrame(protocol, out), false, protocol);
+    assertSummaryLog(logs, "tool_missing_required");
+  }
+});
+
+test("required fields missing or undefined still interrupt", () => {
+  const schema = {
+    type: "object",
+    properties: { path: { type: "string" }, offset: { type: ["number", "null"] } },
+    required: ["path", "offset"],
+  };
+  const missingCtx = makeCtx("chat");
+  const missingEvents = toolCallEvents("chat", "read", JSON.stringify({ offset: null }));
+  const missing = capture(() => runEvents(missingCtx, missingEvents, requestWithSchema("chat", "read", schema)));
+  assert.equal(hasEndFrame("chat", missing.value), false);
+  assertSummaryLog(missing.logs, "tool_missing_required");
+
+  const undefinedCtx = makeCtx("gemini");
+  const undefinedEvents = [
+    { candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "read", args: { path: "x", offset: undefined } } }] } }] },
+    { candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }] },
+  ];
+  const undefinedResult = capture(() => runEvents(undefinedCtx, undefinedEvents, requestWithSchema("gemini", "read", schema)));
+  assert.equal(hasEndFrame("gemini", undefinedResult.value), false);
+  assertSummaryLog(undefinedResult.logs, "tool_missing_required");
+});
+
 test("without request tool definitions unknown tool is not judged, bad JSON still is", () => {
   for (const protocol of PROTOCOLS) {
     const ctx = makeCtx(protocol);
