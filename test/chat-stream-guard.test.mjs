@@ -78,7 +78,8 @@ function heldTail(ctx) {
 
 test("package.json declares the gateway entry and node test runner", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.name, "magpie-peak-warden");
+  assert.equal(pkg.name, "@shawn-svan/magpie-peak-warden");
+  assert.equal(pkg.private, undefined);
   assert.equal(pkg.magpie.gateway, "./magpie-peak-warden.gateway.js");
   assert.equal(pkg.scripts.test, "node --test");
 });

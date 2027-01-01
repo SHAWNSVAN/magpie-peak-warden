@@ -1,9 +1,36 @@
 {
-  "name": "magpie-peak-warden",
+  "name": "@shawn-svan/magpie-peak-warden",
   "version": "0.1.1",
   "description": "Magpie gateway middleware: per-event dirty-stream cleanup, tool-call validation, and slow-seat routing",
   "type": "module",
-  "private": true,
+  "main": "magpie-peak-warden.gateway.js",
+  "files": [
+    "lib",
+    "magpie-peak-warden.gateway.js",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SHAWNSVAN/magpie-peak-warden.git"
+  },
+  "homepage": "https://github.com/SHAWNSVAN/magpie-peak-warden#readme",
+  "bugs": {
+    "url": "https://github.com/SHAWNSVAN/magpie-peak-warden/issues"
+  },
+  "keywords": [
+    "magpie",
+    "gateway",
+    "middleware",
+    "stream-guard",
+    "tool-call-validation"
+  ],
+  "author": "SHAWNSVAN",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "node --test"
   },
