@@ -125,7 +125,7 @@ export function onEvent(event, ctx) {
   if (!event || typeof event !== "object") return event;
   const st = ensureState(ctx);
   const gs = ensureToolState(ctx);
-  if (handleToolEvent(event, ctx, gs, logTool)) return null;
+  if (handleToolEvent(event, ctx, gs, logTool, st)) return null;
   return handleEvent(event, ctx, st, logDetection, ctx.options || {});
 }
 
