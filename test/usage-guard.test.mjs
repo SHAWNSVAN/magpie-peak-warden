@@ -72,14 +72,19 @@ test("M6 field aliases, ms-ttft fallback, and 3rd/4th slow boundary", () => {
   withClock(30000, () =>
     withLogs((lines) => {
       const P = "p-alias", M = "m-alias", A = "a1";
+      const seats = [{ account: A }, { account: "clean" }];
       gateway.onUsage({ provider: P, model: M, account: A, output: 100, reasoning: 0, ms: 10100, ttftMs: 100 }, {});
+      assert.deepEqual(order({ provider: P, model: M }, seats, {}), [0, 1]);
       gateway.onUsage({ provider: P, model: M, account: { ref: A }, completion_tokens: 100, reasoning_tokens: 0, total_ms: 10100, ttft_ms: 100 }, {});
+      assert.deepEqual(order({ provider: P, model: M }, seats, {}), [0, 1]);
       gateway.onUsage({ provider: { id: P, name: "prov" }, request_model: M, account: A, output_tokens: 100, reasoning: 0, decode_ms: 10000 }, {});
       assert.equal(countCode(lines, "slow_blocked"), 0);
-      assert.deepEqual(order({ provider: P, model: M }, [{ account: A }, { account: "clean" }], {}), [1, 0]);
+      assert.deepEqual(order({ provider: P, model: M }, seats, {}), [0, 1]);
       assert.ok(lines[lines.length - 1].includes("streak=3"));
+      assert.ok(lines[lines.length - 1].includes("blocked=0"));
       gateway.onUsage({ provider: P, model: M, account: A, completion_tokens: 100, reasoning_tokens: 0, decode_ms: 10000 }, {});
       assert.equal(countCode(lines, "slow_blocked"), 1);
+      assert.deepEqual(order({ provider: P, model: M }, seats, {}), [1, 0]);
       assert.ok(lines[lines.length - 1].includes("blocked=1"));
     }),
   );
@@ -96,7 +101,7 @@ test("M6 streak is independent per model+account, not model-wide", () => {
       assert.equal(countCode(lines, "slow_blocked"), 0);
       gateway.onUsage(slowRow(P, M, "a1"), {});
       assert.equal(countCode(lines, "slow_blocked"), 1);
-      assert.deepEqual(order({ provider: P, model: M }, [{ account: "a1" }, { account: "a2" }, { account: "a-clean" }], {}), [2, 0, 1]);
+      assert.deepEqual(order({ provider: P, model: M }, [{ account: "a1" }, { account: "a2" }, { account: "a-clean" }], {}), [1, 2, 0]);
     }),
   );
 });
@@ -119,6 +124,7 @@ test("M6 10-minute cooldown boundary and expiry recovery", () => {
       gateway.onUsage(slowRow(P, M, A), {});
       assert.equal(countCode(lines, "slow_blocked"), before);
       assert.ok(lines[lines.length - 1].includes("code=slow_tps"));
+      assert.ok(lines[lines.length - 1].includes("blocked=0"));
     }),
   );
 });
